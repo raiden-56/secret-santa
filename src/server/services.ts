@@ -205,11 +205,14 @@ export async function duplicateEvent(db: DB, userId: string, eventId: string): P
 }
 
 export async function listMyEvents(db: Executor, userId: string) {
+  // Drizzle prints ${events.id} unqualified in a single-table select, which
+  // inside the subquery would bind to p.id. Name the outer column explicitly.
+  const outerId = sql.raw('"events"."id"')
   const owned = await db
     .select({
       event: events,
-      people: sql<number>`(select count(*)::int from ${participants} p where p.event_id = ${events.id})`,
-      joined: sql<number>`(select count(*)::int from ${participants} p where p.event_id = ${events.id} and (p.user_id is not null or p.joined_at is not null))`,
+      people: sql<number>`(select count(*)::int from ${participants} p where p.event_id = ${outerId})`,
+      joined: sql<number>`(select count(*)::int from ${participants} p where p.event_id = ${outerId} and (p.user_id is not null or p.joined_at is not null))`,
     })
     .from(events)
     .where(eq(events.ownerId, userId))

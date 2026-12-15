@@ -72,7 +72,7 @@ export function Header({ user }: { user: HeaderUser | null }) {
           <ThemeToggle />
           {user ? (
             <>
-              <ButtonLink href="/events/new" size="sm" variant="festive" className="ml-1 hidden sm:inline-flex" icon={<Plus className="size-4" />}>
+              <ButtonLink href="/events/new" size="sm" variant="festive" className="ml-1 max-sm:hidden" icon={<Plus className="size-4" />}>
                 New event
               </ButtonLink>
               <Link href="/account" className="ml-1 hidden rounded-full md:inline-flex" title={user.name}>
@@ -81,10 +81,10 @@ export function Header({ user }: { user: HeaderUser | null }) {
             </>
           ) : (
             <>
-              <ButtonLink href="/sign-in" size="sm" variant="ghost" className="hidden sm:inline-flex">
+              <ButtonLink href="/sign-in" size="sm" variant="ghost" className="max-sm:hidden">
                 Sign in
               </ButtonLink>
-              <ButtonLink href="/sign-up" size="sm" variant="festive" className="ml-1 hidden sm:inline-flex">
+              <ButtonLink href="/sign-up" size="sm" variant="festive" className="ml-1 max-sm:hidden">
                 Get started
               </ButtonLink>
             </>

@@ -58,6 +58,14 @@ describe('events', () => {
     await expect(svc.addParticipant(db, alice.id, id, { name: 'Éve' })).rejects.toThrow(/already in this event/)
   })
 
+  it('counts people and joiners per event on the dashboard', async () => {
+    await makeEvent()
+    await makeEvent(['Zed', 'Yan'])
+    const { organizing } = await svc.listMyEvents(db, alice.id)
+    expect(organizing.map((e) => [e.people, e.joined]).sort()).toEqual([[3, 1], [5, 1]])
+    expect(organizing.every((e) => e.status === 'ready')).toBe(true)
+  })
+
   it('only lets the owner manage an event', async () => {
     const id = await makeEvent()
     await expect(svc.getOrganizerEvent(db, bob.id, id)).rejects.toThrow(/Only the organiser/)
