@@ -7,7 +7,7 @@ A Christmas-themed Secret Santa app with real accounts and a Postgres database. 
 - **Accounts:** email and password sign-up, with optional "Continue with Google". Password reset works when email is set up.
 - **Events:** a 3-step create wizard, then a dashboard with People, Rules, Draw and Settings tabs. Events can be archived, deleted, or run again next year (last year's pairs are blocked).
 - **Joining:**
-  - One invite link per event. People sign in and pick their name from the list. Names already taken disappear, and the same name can't be added twice.
+  - One invite link per event. People sign in and pick their name from the list. Names already in use, with an account or a personal link, disappear, and the same name can't be added twice.
   - Organisers can also let people add themselves.
   - People who don't want an account can use the personal link the organiser sends them. The organiser can replace a personal link at any time.
 - **Draw:**

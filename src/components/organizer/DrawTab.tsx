@@ -137,7 +137,7 @@ function DrawView({ data, onDrawn }: { data: OrganizerData; onDrawn: () => void 
       <ConfirmDialog
         open={reset}
         title="Reset the draw?"
-        description="Everyone’s match is deleted, along with anonymous messages. You can then edit people and rules and draw again. Tell everyone, because their match will change."
+        description="Everyone’s match is deleted, along with anonymous messages and what people planned to buy. You can then edit people and rules and draw again. Tell everyone, because their match will change."
         confirmLabel="Reset draw"
         tone="danger"
         loading={pending === 'reset'}

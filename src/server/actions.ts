@@ -218,6 +218,14 @@ export async function claimSpotAction(code: string, participantId: string) {
   })
 }
 
+export async function linkAccountAction(token: string) {
+  return run(async () => {
+    const eventId = await svc.linkAccount(db, (await signedIn()).id, token)
+    revalidatePath('/dashboard')
+    return { eventId }
+  })
+}
+
 export async function selfJoinAction(code: string, name: string) {
   return run(async () => {
     const eventId = await svc.selfJoin(db, await signedIn(), code, name)

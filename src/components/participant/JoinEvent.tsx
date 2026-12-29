@@ -65,7 +65,7 @@ export function JoinEvent({ code, info, user }: { code: string; info: Info; user
           {info.openSpots.length > 0 && (
             <>
               <p className="text-lg font-semibold">Which one is you?</p>
-              <p className="mt-1 text-sm text-ivory/70">Names that are already taken don’t show up here.</p>
+              <p className="mt-1 text-sm text-ivory/70">Names that are already in use don’t show up here. If you have a personal link, open that instead.</p>
               <ul className="mt-4 grid gap-2 sm:grid-cols-2">
                 <AnimatePresence initial={false}>
                   {info.openSpots.map((s) => (
@@ -99,7 +99,7 @@ export function JoinEvent({ code, info, user }: { code: string; info: Info; user
               </div>
             </form>
           )}
-          {!info.openSpots.length && !info.canSelfJoin && <p className="text-sm text-ivory/75">Every name in this event is taken. If you should be in it, ask {info.organizer} to add you.</p>}
+          {!info.openSpots.length && !info.canSelfJoin && <p className="text-sm text-ivory/75">Every name in this event is in use. If one of them is yours, open your personal link or ask {info.organizer} for it.</p>}
         </div>
       )}
 

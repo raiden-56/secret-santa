@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarDays, Eye, EyeOff, Gift, Lightbulb, ListChecks, MapPin, MessageCircleHeart, Plus, ScrollText, Send, Users, Wallet } from 'lucide-react'
+import { CalendarDays, Eye, EyeOff, Gift, Lightbulb, ListChecks, MapPin, MessageCircleHeart, Plus, ScrollText, Send, UserCheck, Users, Wallet } from 'lucide-react'
 import { Avatar } from '@/components/ui/Avatar'
 import { Button } from '@/components/ui/Button'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -14,7 +14,7 @@ import { celebrate } from '@/components/animations/celebrate'
 import { formatBudget, formatDate } from '@/lib/format'
 import { cn } from '@/lib/cn'
 import { useAction } from '@/lib/useAction'
-import { addWishAction, deleteWishAction, revealMineAction, sendMessageAction, toggleReservationAction, updateWishAction } from '@/server/actions'
+import { addWishAction, deleteWishAction, linkAccountAction, revealMineAction, sendMessageAction, toggleReservationAction, updateWishAction } from '@/server/actions'
 import type { ParticipantAccess, ParticipantView as View } from '@/server/services'
 import { WishCard, type WishData } from './WishCard'
 import { WishItemModal } from './WishItemModal'
@@ -46,7 +46,38 @@ export function ParticipantView({ view, access }: { view: View; access: Particip
 
       <MyWishlist view={view} access={access} />
       <EventInfo view={view} />
+      {view.canLinkAccount && 'token' in access && <LinkAccount token={access.token} name={me.name} />}
     </div>
+  )
+}
+
+/** For someone who is signed in but came here with their personal link. */
+function LinkAccount({ token, name }: { token: string; name: string }) {
+  const { run, pending } = useAction()
+  const [asking, setAsking] = useState(false)
+  return (
+    <section className="mt-4 flex flex-col gap-4 rounded-3xl bg-white/8 p-5 ring-1 ring-white/15 sm:flex-row sm:items-center sm:justify-between">
+      <div>
+        <p className="font-semibold">Keep this in your account</p>
+        <p className="mt-1 text-sm text-ivory/70">You’re signed in. Add this Secret Santa to your account and you won’t need the link to find it.</p>
+      </div>
+      <Button variant="gold" className="shrink-0" icon={<UserCheck className="size-4" />} onClick={() => setAsking(true)}>
+        Add to my account
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        title={`Are you ${name}?`}
+        description="Only do this with your own link. The name can be added to one account."
+        confirmLabel="Yes, that’s me"
+        tone="festive"
+        loading={pending === 'link'}
+        onClose={() => setAsking(false)}
+        onConfirm={async () => {
+          await run('link', () => linkAccountAction(token), { success: 'Added to your account' })
+          setAsking(false)
+        }}
+      />
+    </section>
   )
 }
 

@@ -368,6 +368,13 @@ export async function resetDraw(db: DB, userId: string, eventId: string) {
   await db.transaction(async (tx) => {
     await tx.delete(messages).where(eq(messages.eventId, eventId))
     await tx.delete(assignments).where(eq(assignments.eventId, eventId))
+    // The next draw gives everyone a new Santa, so what the old one planned to buy no longer counts.
+    const wishes = tx
+      .select({ id: wishItems.id })
+      .from(wishItems)
+      .innerJoin(participants, eq(wishItems.participantId, participants.id))
+      .where(eq(participants.eventId, eventId))
+    await tx.delete(reservations).where(inArray(reservations.wishItemId, wishes))
     await tx.update(events).set({ phase: 'open', drawnAt: null, completedAt: null }).where(eq(events.id, eventId))
   })
 }
@@ -423,12 +430,18 @@ export function publicEvent(e: EventRow) {
 }
 export type PublicEvent = ReturnType<typeof publicEvent>
 
+/**
+ * A name can be picked with the invite link only while nobody has used it. `joinedAt` is also set
+ * by a personal link, and claiming such a name would show that person's match to someone else.
+ */
+const isUnused = (p: Pick<ParticipantRow, 'userId' | 'joinedAt'>) => !p.userId && !p.joinedAt
+
 export async function getJoinInfo(db: Executor, code: string, userId: string | null) {
   const [event] = await db.select().from(events).where(eq(events.inviteCode, code)).limit(1)
   if (!event || event.archived) return null
   const [owner] = await db.select({ name: user.name }).from(user).where(eq(user.id, event.ownerId))
   const people = await db
-    .select({ id: participants.id, name: participants.name, userId: participants.userId })
+    .select({ id: participants.id, name: participants.name, userId: participants.userId, joinedAt: participants.joinedAt })
     .from(participants)
     .where(eq(participants.eventId, event.id))
     .orderBy(asc(participants.name))
@@ -437,9 +450,9 @@ export async function getJoinInfo(db: Executor, code: string, userId: string | n
     event: publicEvent(event),
     organizer: owner?.name ?? 'The organiser',
     alreadyJoined: Boolean(mine),
-    // Names someone has already claimed are hidden, so nobody can pick the same name twice.
-    openSpots: people.filter((p) => !p.userId).map((p) => ({ id: p.id, name: p.name })),
-    joinedCount: people.filter((p) => p.userId).length,
+    // Names already in use are hidden, so nobody can pick the same name twice.
+    openSpots: people.filter(isUnused).map((p) => ({ id: p.id, name: p.name })),
+    joinedCount: people.filter((p) => !isUnused(p)).length,
     total: people.length,
     canSelfJoin: event.allowSelfJoin && event.phase === 'open',
   }
@@ -465,9 +478,24 @@ export async function claimSpot(db: DB, userId: string, code: string, participan
   const res = await db
     .update(participants)
     .set({ userId, joinedAt: new Date() })
-    .where(and(eq(participants.id, participantId), eq(participants.eventId, event.id), isNull(participants.userId)))
+    .where(and(eq(participants.id, participantId), eq(participants.eventId, event.id), isNull(participants.userId), isNull(participants.joinedAt)))
     .returning({ id: participants.id })
-  if (!res.length) throw new AppError('Someone has just picked that name. Choose yours from the list again.', 'conflict')
+  if (!res.length) throw new AppError('Someone has just picked that name. If it’s yours, open your personal link, or ask the organiser for it.', 'conflict')
+  return event.id
+}
+
+/** Adds an account to a name that is used through its personal link. Having the link is the proof. */
+export async function linkAccount(db: DB, userId: string, token: string) {
+  const { me, event } = await resolveParticipant(db, { token }, userId)
+  if (me.userId === userId) return event.id
+  if (me.userId) throw new AppError('This name is already linked to another account.', 'conflict')
+  await ensureNotJoined(db, event.id, userId)
+  const res = await db
+    .update(participants)
+    .set({ userId, joinedAt: me.joinedAt ?? new Date() })
+    .where(and(eq(participants.id, me.id), eq(participants.accessToken, token), isNull(participants.userId)))
+    .returning({ id: participants.id })
+  if (!res.length) throw new AppError('This name is already linked to another account.', 'conflict')
   return event.id
 }
 
@@ -530,6 +558,9 @@ export async function getParticipantView(db: Executor, access: ParticipantAccess
 
   const [owner] = await db.select({ name: user.name }).from(user).where(eq(user.id, event.ownerId))
   const [{ n: peopleCount }] = await db.select({ n: count() }).from(participants).where(eq(participants.eventId, event.id))
+  const [viewer] = userId
+    ? await db.select({ id: participants.id }).from(participants).where(and(eq(participants.eventId, event.id), eq(participants.userId, userId))).limit(1)
+    : []
   const myWishes = (await wishlistFor(db, me.id)).map(toWish)
 
   const [mine] = await db
@@ -581,6 +612,8 @@ export async function getParticipantView(db: Executor, access: ParticipantAccess
     peopleCount: Number(peopleCount),
     me: { id: me.id, name: me.name, isOrganizer: me.isOrganizer, hasAccount: Boolean(me.userId) },
     isOwner: Boolean(userId && userId === event.ownerId),
+    /** Signed in on a personal link that has no account yet, and not already in this event. */
+    canLinkAccount: Boolean('token' in access && userId && !me.userId && !viewer),
     myWishes,
     drawn: Boolean(mine),
     revealed: Boolean(mine?.revealedAt),

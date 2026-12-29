@@ -149,6 +149,92 @@ describe('joining and privacy', () => {
     await expect(svc.claimSpot(db, bob.id, ev.inviteCode, forCarol!.openSpots[0].id)).rejects.toThrow(/already joined/)
   })
 
+  it('keeps a name used through a personal link away from the invite link', async () => {
+    const id = await makeEvent()
+    const [ev] = await db.select().from(schema.events).where(eq(schema.events.id, id))
+    const data = await svc.getOrganizerEvent(db, alice.id, id)
+    const dan = data.participants.find((p) => p.name === 'Dan')!
+    const names = async () => (await svc.getJoinInfo(db, ev.inviteCode, carol.id))!.openSpots.map((s) => s.name)
+    expect(await names()).toContain('Dan')
+
+    await svc.getParticipantView(db, { token: dan.accessToken }, null)
+    expect(await names()).not.toContain('Dan')
+    expect((await svc.getJoinInfo(db, ev.inviteCode, carol.id))!.joinedCount).toBe(2)
+    // Hiding the name isn't enough: someone may still have its id from an earlier page.
+    await expect(svc.claimSpot(db, carol.id, ev.inviteCode, dan.id)).rejects.toThrow(/personal link/)
+
+    // The same after the draw, when claiming the name would show Dan's match.
+    await svc.runDraw(db, alice.id, id)
+    await svc.revealMine(db, { token: dan.accessToken }, null)
+    expect(await names()).not.toContain('Dan')
+    await expect(svc.claimSpot(db, carol.id, ev.inviteCode, dan.id)).rejects.toThrow(/personal link/)
+    await expect(svc.getParticipantView(db, { eventId: id }, carol.id)).rejects.toThrow(/not part of this event/)
+  })
+
+  it('doesn’t put a name back on the list when its account is deleted', async () => {
+    const id = await makeEvent()
+    const [ev] = await db.select().from(schema.events).where(eq(schema.events.id, id))
+    const spot = (await svc.getJoinInfo(db, ev.inviteCode, bob.id))!.openSpots.find((s) => s.name === 'Bob')!
+    await svc.claimSpot(db, bob.id, ev.inviteCode, spot.id)
+    await svc.runDraw(db, alice.id, id)
+    await db.delete(schema.user).where(eq(schema.user.id, bob.id))
+    expect((await svc.getJoinInfo(db, ev.inviteCode, carol.id))!.openSpots.map((s) => s.name)).not.toContain('Bob')
+    await expect(svc.claimSpot(db, carol.id, ev.inviteCode, spot.id)).rejects.toThrow(/personal link/)
+  })
+
+  it('still lets people pick an unused name after the draw', async () => {
+    const id = await makeEvent()
+    const [ev] = await db.select().from(schema.events).where(eq(schema.events.id, id))
+    await svc.runDraw(db, alice.id, id)
+    const spot = (await svc.getJoinInfo(db, ev.inviteCode, bob.id))!.openSpots.find((s) => s.name === 'Bob')!
+    await svc.claimSpot(db, bob.id, ev.inviteCode, spot.id)
+    expect((await svc.getParticipantView(db, { eventId: id }, bob.id)).me.name).toBe('Bob')
+  })
+
+  it('links an account only through the personal link, and only once', async () => {
+    const id = await makeEvent()
+    const data = await svc.getOrganizerEvent(db, alice.id, id)
+    const token = (name: string) => data.participants.find((p) => p.name === name)!.accessToken
+    expect((await svc.getParticipantView(db, { token: token('Bob') }, null)).canLinkAccount).toBe(false)
+    expect((await svc.getParticipantView(db, { token: token('Bob') }, bob.id)).canLinkAccount).toBe(true)
+    await svc.linkAccount(db, bob.id, token('Bob'))
+    expect((await svc.getParticipantView(db, { eventId: id }, bob.id)).me.name).toBe('Bob')
+    expect((await svc.getParticipantView(db, { token: token('Bob') }, carol.id)).canLinkAccount).toBe(false)
+
+    await expect(svc.linkAccount(db, carol.id, token('Bob'))).rejects.toThrow(/another account/)
+    // Bob and Alice already have a place, so they can't take a second one.
+    expect((await svc.getParticipantView(db, { token: token('Dan') }, bob.id)).canLinkAccount).toBe(false)
+    await expect(svc.linkAccount(db, bob.id, token('Dan'))).rejects.toThrow(/already joined/)
+    await expect(svc.linkAccount(db, alice.id, token('Dan'))).rejects.toThrow(/already joined/)
+    await expect(svc.linkAccount(db, carol.id, 'x'.repeat(32))).rejects.toThrow(/isn’t valid/)
+  })
+
+  it('clears gift reservations when the draw is reset', async () => {
+    const id = await makeEvent(['Bob', 'Carol'])
+    const otherId = await makeEvent(['Zed', 'Yan'])
+    const reserve = async (eventId: string, giver: string) => {
+      const data = await svc.getOrganizerEvent(db, alice.id, eventId)
+      for (const p of data.participants) {
+        await svc.addWishItem(db, { token: p.accessToken }, null, { title: `Gift for ${p.name}`, notes: '', url: '', price: '', category: 'books', priority: 'high' })
+      }
+      await svc.runDraw(db, alice.id, eventId)
+      const token = data.participants.find((p) => p.name === giver)!.accessToken
+      await svc.revealMine(db, { token }, null)
+      const view = await svc.getParticipantView(db, { token }, null)
+      await svc.toggleReservation(db, { token }, null, view.recipient!.wishlist[0].id)
+      return token
+    }
+    await reserve(id, 'Bob')
+    const zed = await reserve(otherId, 'Zed')
+    expect(await db.select().from(schema.reservations)).toHaveLength(2)
+
+    await svc.resetDraw(db, alice.id, id)
+    // Only this event's reservations go. The wishlists stay.
+    expect(await db.select().from(schema.reservations)).toHaveLength(1)
+    expect((await svc.getParticipantView(db, { token: zed }, null)).recipient!.wishlist[0].reserved).toBe('me')
+    expect((await svc.getOrganizerEvent(db, alice.id, id)).participants.every((p) => p.wishCount === 1)).toBe(true)
+  })
+
   it('keeps reservations hidden from the wishlist owner', async () => {
     const id = await makeEvent(['Bob', 'Carol'])
     const data = await svc.getOrganizerEvent(db, alice.id, id)
